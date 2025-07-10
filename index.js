@@ -1,39 +1,34 @@
-require('dotenv').config()
-const express = require('express')
-const cors = require('cors')
-const cookieParser = require('cookie-parser')
-const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb')
-const jwt = require('jsonwebtoken')
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const cookieParser = require('cookie-parser');
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
+const jwt = require('jsonwebtoken');
 
-const port = process.env.PORT || 3000
-const app = express()
+const port = process.env.PORT || 3000;
+const app = express();
 
-// middleware
+// Middleware
 const corsOptions = {
   origin: ['http://localhost:5173', 'http://localhost:5174'],
   credentials: true,
   optionSuccessStatus: 200,
-}
-app.use(cors(corsOptions))
-app.use(express.json())
-app.use(cookieParser())
+};
+app.use(cors(corsOptions));
+app.use(express.json());
+app.use(cookieParser());
 
-// Verify JWT
+// JWT verification middleware
 const verifyToken = async (req, res, next) => {
-  const token = req.cookies?.token
+  const token = req.cookies?.token;
+  if (!token) return res.status(401).send({ message: 'unauthorized access' });
 
-  if (!token) {
-    return res.status(401).send({ message: 'unauthorized access' })
-  }
   jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
-    if (err) {
-      console.log(err)
-      return res.status(401).send({ message: 'unauthorized access' })
-    }
-    req.user = decoded
-    next()
-  })
-}
+    if (err) return res.status(401).send({ message: 'unauthorized access' });
+    req.user = decoded;
+    next();
+  });
+};
 
 // MongoDB setup
 const client = new MongoClient(process.env.MONGODB_URI, {
@@ -42,29 +37,30 @@ const client = new MongoClient(process.env.MONGODB_URI, {
     strict: true,
     deprecationErrors: true,
   },
-})
+});
 
 async function run() {
   try {
-    const db = client.db('insurooDB')
-    const blogsCollection = db.collection('blogs')
+    const db = client.db('insurooDB');
+    const blogsCollection = db.collection('blogs');
+    const policiesCollection = db.collection('policies');
+    const usersCollection = db.collection('users');
 
-    // JWT token route
+    // JWT routes
     app.post('/jwt', async (req, res) => {
-      const email = req.body
+      const email = req.body;
       const token = jwt.sign(email, process.env.ACCESS_TOKEN_SECRET, {
         expiresIn: '365d',
-      })
+      });
       res
         .cookie('token', token, {
           httpOnly: true,
           secure: process.env.NODE_ENV === 'production',
           sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict',
         })
-        .send({ success: true, token })
-    })
+        .send({ success: true, token });
+    });
 
-    // Logout
     app.get('/logout', async (req, res) => {
       try {
         res
@@ -73,69 +69,116 @@ async function run() {
             secure: process.env.NODE_ENV === 'production',
             sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict',
           })
-          .send({ success: true })
+          .send({ success: true });
       } catch (err) {
-        res.status(500).send(err)
+        res.status(500).send(err);
       }
-    })
+    });
 
-    // 📝 GET all blogs
+    // Blogs
     app.get('/blogs', async (req, res) => {
-      const blogs = await blogsCollection.find().sort({ _id: -1 }).toArray()
-      res.send(blogs)
-    })
+      const blogs = await blogsCollection.find().sort({ _id: -1 }).toArray();
+      res.send(blogs);
+    });
 
-    // 🔥 GET latest 4 blogs
     app.get('/blogs/latest', async (req, res) => {
-      const blogs = await blogsCollection.find().sort({ _id: -1 }).limit(4).toArray()
-      res.send(blogs)
-    })
+      const blogs = await blogsCollection.find().sort({ _id: -1 }).limit(4).toArray();
+      res.send(blogs);
+    });
 
-    // 👁️ GET single blog and increase view count
     app.get('/blogs/:id', async (req, res) => {
-      const id = req.params.id
+      const id = req.params.id;
       const blog = await blogsCollection.findOneAndUpdate(
         { _id: new ObjectId(id) },
         { $inc: { totalVisit: 1 } },
         { returnDocument: 'after' }
-      )
-      res.send(blog.value)
-    })
+      );
+      res.send(blog.value);
+    });
 
-    app.put('/api/users/:email', async (req, res) => {
-  const { email } = req.params;
-  const { name, photo } = req.body;
-
-  const result = await usersCollection.updateOne(
-    { email },
-    {
-      $set: {
-        displayName: name,
-        photoURL: photo,
-        updatedAt: new Date()
-      }
-    },
-    { upsert: true }
-  );
-
+    // Policies
+    app.post('/api/policies', async (req, res) => {
+  const newPolicy = req.body;
+  const result = await policiesCollection.insertOne(newPolicy);
   res.send(result);
 });
 
-    // ✅ Confirm DB connection
-    await client.db('admin').command({ ping: 1 })
-    console.log('Pinged your deployment. You successfully connected to MongoDB!')
+    app.get('/api/policies', async (req, res) => {
+      const result = await policiesCollection.find().sort({ publishedDate: -1 }).toArray();
+      res.send(result);
+    });
+
+    app.patch('/api/policies/:id/visit', async (req, res) => {
+      const id = req.params.id;
+      const result = await policiesCollection.updateOne(
+        { _id: new ObjectId(id) },
+        { $inc: { visits: 1 } }
+      );
+      res.send(result);
+    });
+
+    // GET single policy by ID
+app.get('/api/policies/:id', async (req, res) => {
+  const id = req.params.id;
+  try {
+    const result = await policiesCollection.findOne(
+      { _id: new ObjectId(id) }
+    );
+
+    if (!result) {
+      return res.status(404).send({ error: 'Policy not found' });
+    }
+
+    // Increase visits count by +1
+    await policiesCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $inc: { visits: 1 } }
+    );
+
+    res.send(result);
+  } catch (error) {
+    res.status(500).send({ error: 'Failed to fetch policy' });
+  }
+});
+
+
+    
+
+    // User Profile Update
+    app.put('/api/users/:email', async (req, res) => {
+      const { email } = req.params;
+      const { name, photo } = req.body;
+
+      const result = await usersCollection.updateOne(
+        { email },
+        {
+          $set: {
+            displayName: name,
+            photoURL: photo,
+            updatedAt: new Date(),
+          },
+        },
+        { upsert: true }
+      );
+
+      res.send(result);
+    });
+
+    // Confirm DB connection
+    await client.db('admin').command({ ping: 1 });
+    console.log('Pinged your deployment. Connected to MongoDB!');
   } finally {
-    // leave empty - client stays open
+    // client will remain connected during app run
   }
 }
-run().catch(console.dir)
+run().catch(console.dir);
 
-// Root route
+// Default route
 app.get('/', (req, res) => {
-  res.send('Hello from Insuroo Server..')
-})
+  res.send('Hello from Insuroo Server...');
+});
 
-// Server listen
+// Start server
 app.listen(port, () => {
-  console.log(`Insuroo is running on port ${port}`)
-})
+  console.log(`Insuroo is running on port ${port}`);
+});
