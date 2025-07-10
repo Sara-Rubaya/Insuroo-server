@@ -45,6 +45,7 @@ async function run() {
     const blogsCollection = db.collection('blogs');
     const policiesCollection = db.collection('policies');
     const usersCollection = db.collection('users');
+    const applicationsCollection = db.collection('applications');
 
     // JWT routes
     app.post('/jwt', async (req, res) => {
@@ -141,6 +142,42 @@ app.get('/api/policies/:id', async (req, res) => {
   }
 });
 
+
+// GET top popular policies
+app.get('/api/policies/popular', async (req, res) => {
+  try {
+    const result = await policiesCollection
+      .find()
+      .sort({ popularity: -1 }) // Sort by most purchased
+      .limit(6)
+      .toArray();
+    res.send(result);
+  } catch (err) {
+    res.status(500).send({ error: 'Failed to fetch popular policies' });
+  }
+});
+
+  // Add this new API route for application form submissions
+    app.post('/api/applications', async (req, res) => {
+      try {
+        const applicationData = req.body;
+
+        if (!applicationData || Object.keys(applicationData).length === 0) {
+          return res.status(400).send({ message: 'Application data is required' });
+        }
+
+        const result = await applicationsCollection.insertOne(applicationData);
+
+        if (result.insertedId) {
+          res.send({ message: 'Application submitted successfully', insertedId: result.insertedId });
+        } else {
+          res.status(500).send({ message: 'Failed to submit application' });
+        }
+      } catch (error) {
+        console.error('Error submitting application:', error);
+        res.status(500).send({ message: 'Server error submitting application' });
+      }
+    });
 
     
 
