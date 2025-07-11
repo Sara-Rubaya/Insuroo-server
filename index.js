@@ -10,7 +10,8 @@ const app = express();
 
 // Middleware
 const corsOptions = {
-  origin: ['http://localhost:5173', 'http://localhost:5174'],
+  origin: ['http://localhost:5173', 'http://localhost:5174', 'https://insuroo-client.web.app',         
+    'https://insuroo-client.firebaseapp.com'],
   credentials: true,
   optionSuccessStatus: 200,
 };
@@ -46,6 +47,7 @@ async function run() {
     const policiesCollection = db.collection('policies');
     const usersCollection = db.collection('users');
     const applicationsCollection = db.collection('applications');
+    const agentCollection = client.db("insurooDB").collection("agents");
 
     // JWT routes
     app.post('/jwt', async (req, res) => {
@@ -179,6 +181,55 @@ app.get('/api/policies/popular', async (req, res) => {
       }
     });
 
+
+    // / POST: Submit Agent Application
+app.post("/api/agents", async (req, res) => {
+  try {
+    const agentData = req.body;
+    const result = await agentCollection.insertOne(agentData);
+    res.send({ insertedId: result.insertedId });
+  } catch (error) {
+    console.error("Error saving agent:", error);
+    res.status(500).send({ message: "Failed to submit application" });
+  }
+});
+
+// Search agents by email
+app.get("/api/agents/search", async (req, res) => {
+  const emailQuery = req.query.email;
+
+  if (!emailQuery) {
+    return res.status(400).send({ message: "Email query is required" });
+  }
+
+  try {
+    const agents = await agentCollection
+      .find({ email: { $regex: emailQuery, $options: "i" } }) // case-insensitive search
+      .toArray();
+
+    res.send(agents);
+  } catch (err) {
+    console.error("Error searching agents:", err);
+    res.status(500).send({ message: "Failed to search agents" });
+  }
+});
+
+
+
+// Check if user is admin
+app.get('/users/admin/:email', async (req, res) => {
+  const email = req.params.email;
+  const user = await usersCollection.findOne({ email });
+  res.send({ admin: user?.role === 'admin' });
+});
+
+// Check if user is approved agent
+app.get('/api/agents/status/:email', async (req, res) => {
+  const email = req.params.email;
+  const agent = await agentCollection.findOne({ email, status: "approved" });
+  res.send({ approved: !!agent });
+});
+
     
 
     // User Profile Update
@@ -202,8 +253,8 @@ app.get('/api/policies/popular', async (req, res) => {
     });
 
     // Confirm DB connection
-    await client.db('admin').command({ ping: 1 });
-    console.log('Pinged your deployment. Connected to MongoDB!');
+    // await client.db('admin').command({ ping: 1 });
+    // console.log('Pinged your deployment. Connected to MongoDB!');
   } finally {
     // client will remain connected during app run
   }
