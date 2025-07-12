@@ -120,6 +120,18 @@ async function run() {
       res.send(result);
     });
 
+     // API route to get all applications
+    app.get('/api/applications', async (req, res) => {
+      try {
+        const applications = await applicationsCollection.find({}).toArray();
+        res.json(applications);
+      } catch (err) {
+        console.error(err);
+        res.status(500).json({ message: 'Failed to fetch applications' });
+      }
+    });
+
+
     // GET single policy by ID
 app.get('/api/policies/:id', async (req, res) => {
   const id = req.params.id;
