@@ -193,6 +193,64 @@ app.get('/api/policies/popular', async (req, res) => {
       }
     });
 
+    // PATCH: Assign Agent to Application
+app.patch('/api/applications/:id/assign', async (req, res) => {
+  const applicationId = req.params.id;
+  const { agentId } = req.body;
+
+  try {
+    const result = await applicationsCollection.updateOne(
+      { _id: new ObjectId(applicationId) },
+      {
+        $set: {
+          assignedAgentId: agentId,
+          status: 'Approved',
+          updatedAt: new Date(),
+        },
+      }
+    );
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({ message: 'Failed to assign agent' });
+  }
+});
+// PATCH: Reject Application with Feedback
+app.patch('/api/applications/:id/reject', async (req, res) => {
+  const applicationId = req.params.id;
+  const { feedback } = req.body;
+
+  try {
+    const result = await applicationsCollection.updateOne(
+      { _id: new ObjectId(applicationId) },
+      {
+        $set: {
+          status: 'Rejected',
+          rejectionFeedback: feedback,
+          updatedAt: new Date(),
+        },
+      }
+    );
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({ message: 'Failed to reject application' });
+  }
+});
+// PATCH: Update application status
+app.patch('/api/applications/:id', async (req, res) => {
+  const { id } = req.params;
+  const updateData = req.body;
+
+  const result = await applicationsCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: updateData }
+  );
+
+  res.send(result);
+});
+
+
 
     // / POST: Submit Agent Application
 app.post("/api/agents", async (req, res) => {
@@ -242,7 +300,122 @@ app.get('/api/agents/status/:email', async (req, res) => {
   res.send({ approved: !!agent });
 });
 
-    
+
+app.post('/api/reviews', async (req, res) => {
+  try {
+    const { applicationId, userEmail, rating, feedback, personalName } = req.body;
+
+    if (!applicationId || !userEmail || !rating) {
+      return res.status(400).json({ message: 'Missing required fields' });
+    }
+
+    const review = {
+      applicationId,
+      userEmail,
+      rating,
+      feedback,
+      personalName,
+      createdAt: new Date(),
+    };
+
+    const result = await db.collection('reviews').insertOne(review);
+    res.status(201).json({ message: 'Review saved', reviewId: result.insertedId });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Failed to save review' });
+  }
+});
+
+    // user
+    app.get('/api/users', async (req, res) => {
+  try {
+    const users = await usersCollection.find().sort({ createdAt: -1 }).toArray();
+    res.send(users);
+  } catch (err) {
+    res.status(500).send({ error: 'Failed to fetch users' });
+  }
+});
+
+// update role
+app.patch('/api/users/:id/role', async (req, res) => {
+  const { id } = req.params;
+  const { role } = req.body;
+
+  if (!['customer', 'agent', 'admin'].includes(role)) {
+    return res.status(400).send({ error: 'Invalid role' });
+  }
+
+  try {
+    const result = await usersCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { role } }
+    );
+    res.send(result);
+  } catch (err) {
+    res.status(500).send({ error: 'Failed to update role' });
+  }
+});
+
+
+
+// delete user
+app.delete('/api/users/:id', async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const result = await usersCollection.deleteOne({ _id: new ObjectId(id) });
+    res.send(result);
+  } catch (err) {
+    res.status(500).send({ error: 'Failed to delete user' });
+  }
+});
+
+ 
+// GET /api/users/search?email=something
+
+app.get('/api/users/search', async (req, res) => {
+  const email = req.query.email;
+  if (!email) {
+    return res.status(400).send({ error: 'Email query is required' });
+  }
+
+  try {
+    const users = await usersCollection
+      .find({ email: { $regex: email, $options: 'i' } })
+      .toArray();
+
+    res.send(users);
+  } catch (error) {
+    console.error('Error searching users:', error);
+    res.status(500).send({ error: 'Internal server error' });
+  }
+});
+
+
+
+
+// ✅ Update user role (admin/user toggle)
+app.patch('/api/users/:id/role', async (req, res) => {
+  const { id } = req.params;
+  const { role } = req.body;
+
+  if (!['admin', 'user'].includes(role)) {
+    return res.status(400).send({ error: 'Invalid role' });
+  }
+
+  try {
+    const result = await usersCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { role } }
+    );
+    res.send(result);
+  } catch (err) {
+    res.status(500).send({ error: 'Failed to update user role' });
+  }
+});
+
+
+
 
     // User Profile Update
     app.put('/api/users/:email', async (req, res) => {
