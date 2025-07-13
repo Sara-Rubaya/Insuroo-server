@@ -48,6 +48,7 @@ async function run() {
     const usersCollection = db.collection('users');
     const applicationsCollection = db.collection('applications');
     const agentCollection = client.db("insurooDB").collection("agents");
+    const policyApplicationsCollection = db.collection('policyApplications'); // 
 
     // JWT routes
     app.post('/jwt', async (req, res) => {
@@ -131,6 +132,25 @@ async function run() {
       }
     });
 
+    // PATCH to update a policy
+app.patch('/api/policies/:id', async (req, res) => {
+  const id = req.params.id;
+  const updated = req.body;
+  const result = await policiesCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: updated }
+  );
+  res.send(result);
+});
+
+// DELETE policy
+app.delete('/api/policies/:id', async (req, res) => {
+  const id = req.params.id;
+  const result = await policiesCollection.deleteOne({ _id: new ObjectId(id) });
+  res.send(result);
+});
+
+
 
     // GET single policy by ID
 app.get('/api/policies/:id', async (req, res) => {
@@ -171,7 +191,59 @@ app.get('/api/policies/popular', async (req, res) => {
   }
 });
 
-  // Add this new API route for application form submissions
+
+// Submit a policy application
+    app.post('/api/policyApplications', async (req, res) => {
+      try {
+        const policyData = req.body;
+
+        if (!policyData || Object.keys(policyData).length === 0) {
+          return res.status(400).send({ message: 'Application data is required' });
+        }
+
+        const result = await policyApplicationsCollection.insertOne(policyData);
+
+        if (result.insertedId) {
+          res.send({ message: 'Policy application submitted successfully', insertedId: result.insertedId });
+        } else {
+          res.status(500).send({ message: 'Failed to submit policy application' });
+        }
+      } catch (error) {
+        console.error('Error submitting policy application:', error);
+        res.status(500).send({ message: 'Server error submitting policy application' });
+      }
+    });
+
+    // View all policy applications
+    app.get('/api/policyApplications', async (req, res) => {
+      try {
+        const applications = await policyApplicationsCollection.find().toArray();
+        res.send(applications);
+      } catch (error) {
+        res.status(500).send({ message: 'Failed to fetch policy applications' });
+      }
+    });
+
+    // Update policy application status
+    app.patch('/api/policyApplications/:id', async (req, res) => {
+      const id = req.params.id;
+      const update = req.body;
+
+      try {
+        const result = await policyApplicationsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: update }
+        );
+        res.send(result);
+      } catch (error) {
+        res.status(500).send({ message: 'Failed to update application' });
+      }
+    });
+
+
+
+
+  //  application form submissions for be an agent
     app.post('/api/applications', async (req, res) => {
       try {
         const applicationData = req.body;
@@ -326,8 +398,9 @@ app.post('/api/reviews', async (req, res) => {
   }
 });
 
-    // user
-    app.get('/api/users', async (req, res) => {
+ 
+// Get all users
+app.get('/api/users', async (req, res) => {
   try {
     const users = await usersCollection.find().sort({ createdAt: -1 }).toArray();
     res.send(users);
@@ -336,7 +409,34 @@ app.post('/api/reviews', async (req, res) => {
   }
 });
 
-// update role
+app.post('/api/users', async (req, res) => {
+  const user = req.body;
+
+  if (!user.email) {
+    return res.status(400).send({ error: 'Email is required' });
+  }
+
+  const query = { email: user.email };
+  const update = {
+    $set: {
+      displayName: user.displayName || "Anonymous",
+      photoURL: user.photoURL || "",
+      role: user.role || "customer",
+      createdAt: user.createdAt || new Date(),
+    },
+  };
+  const options = { upsert: true };
+
+  try {
+    const result = await usersCollection.updateOne(query, update, options);
+    res.send(result);
+  } catch (err) {
+    res.status(500).send({ error: 'Failed to save user' });
+  }
+});
+
+
+// Update user role (e.g., to admin, agent, or customer)
 app.patch('/api/users/:id/role', async (req, res) => {
   const { id } = req.params;
   const { role } = req.body;
@@ -356,9 +456,7 @@ app.patch('/api/users/:id/role', async (req, res) => {
   }
 });
 
-
-
-// delete user
+// Delete user (optional)
 app.delete('/api/users/:id', async (req, res) => {
   const { id } = req.params;
 
@@ -370,9 +468,7 @@ app.delete('/api/users/:id', async (req, res) => {
   }
 });
 
- 
-// GET /api/users/search?email=something
-
+// Search user by email (for use in MakeAdmin or filters)
 app.get('/api/users/search', async (req, res) => {
   const email = req.query.email;
   if (!email) {
@@ -390,6 +486,14 @@ app.get('/api/users/search', async (req, res) => {
     res.status(500).send({ error: 'Internal server error' });
   }
 });
+
+
+
+
+
+
+ 
+
 
 
 
