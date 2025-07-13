@@ -214,15 +214,58 @@ app.get('/api/policies/popular', async (req, res) => {
       }
     });
 
-    // View all policy applications
-    app.get('/api/policyApplications', async (req, res) => {
-      try {
-        const applications = await policyApplicationsCollection.find().toArray();
-        res.send(applications);
-      } catch (error) {
-        res.status(500).send({ message: 'Failed to fetch policy applications' });
+   // View policy applications with joined policy title
+app.get('/api/policyApplications', async (req, res) => {
+  const email = req.query.userEmail;
+  if (!email) {
+    return res.status(400).json({ message: 'User email is required' });
+  }
+
+  try {
+    const applications = await policyApplicationsCollection.aggregate([
+      { $match: { userEmail: email } },
+      {
+        $addFields: {
+          policyIdObj: { $toObjectId: "$policyId" }  // Convert string policyId to ObjectId
+        }
+      },
+      {
+        $lookup: {
+          from: 'policies',
+          localField: 'policyIdObj',
+          foreignField: '_id',
+          as: 'policyDetails'
+        }
+      },
+      {
+        $unwind: {
+          path: '$policyDetails',
+          preserveNullAndEmptyArrays: true
+        }
+      },
+      {
+        $addFields: {
+          policyTitle: '$policyDetails.title'
+        }
+      },
+      {
+        $project: {
+          policyDetails: 0,
+          policyIdObj: 0
+        }
       }
-    });
+    ]).toArray();
+
+    res.json(applications);
+  } catch (error) {
+    console.error('Error fetching policy applications:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+
+  
+
 
     // Update policy application status
     app.patch('/api/policyApplications/:id', async (req, res) => {
