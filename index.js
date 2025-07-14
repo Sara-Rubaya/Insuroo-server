@@ -53,6 +53,7 @@ async function run() {
     const agentCollection = client.db("insurooDB").collection("agents");
     const policyApplicationsCollection = db.collection('policyApplications'); 
     const paymentsCollection = db.collection('payments');
+    const claimsCollection = db.collection('claims');
 
     // JWT routes
     app.post('/jwt', async (req, res) => {
@@ -80,6 +81,39 @@ async function run() {
           .send({ success: true });
       } catch (err) {
         res.status(500).send(err);
+      }
+    });
+
+    // Check user role by email
+app.get('/users/role/:email', async (req, res) => {
+  const email = req.params.email;
+  const user = await usersCollection.findOne({ email });
+  if (user) {
+    res.send({ role: user.role });
+  } else {
+    res.status(404).send({ message: 'User not found' });
+  }
+});
+
+
+    // Get user role by email
+app.get('/users/role/:email', async (req, res) => {
+      try {
+        const email = req.params.email;
+        if (!email) {
+          return res.status(400).send({ error: 'Email is required' });
+        }
+
+        const user = await usersCollection.findOne({ email: email });
+
+        if (!user) {
+          return res.status(404).send({ error: 'User not found' });
+        }
+
+        res.send({ role: user.role || 'customer' });
+      } catch (error) {
+        console.error('Error fetching user role:', error);
+        res.status(500).send({ error: 'Internal Server Error' });
       }
     });
 
@@ -218,16 +252,18 @@ app.get('/api/policies/popular', async (req, res) => {
       }
     });
 
-   // View policy applications with joined policy title
+  // View policy applications with optional userEmail filter and joined policy title
 app.get('/api/policyApplications', async (req, res) => {
   const email = req.query.userEmail;
-  if (!email) {
-    return res.status(400).json({ message: 'User email is required' });
+
+  let matchCondition = {};
+  if (email) {
+    matchCondition.userEmail = email;
   }
 
   try {
     const applications = await policyApplicationsCollection.aggregate([
-      { $match: { userEmail: email } },
+      { $match: matchCondition },
       {
         $addFields: {
           policyIdObj: { $toObjectId: "$policyId" }
@@ -267,6 +303,8 @@ app.get('/api/policyApplications', async (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 });
+
+
 
 
 
@@ -375,9 +413,15 @@ app.patch('/api/applications/:id', async (req, res) => {
 
 
     // / POST: Submit Agent Application
+// POST: Submit Agent Application
 app.post("/api/agents", async (req, res) => {
   try {
     const agentData = req.body;
+
+    // ✅ Add default status before inserting
+    agentData.status = "pending";
+    agentData.createdAt = new Date();
+
     const result = await agentCollection.insertOne(agentData);
     res.send({ insertedId: result.insertedId });
   } catch (error) {
@@ -385,6 +429,95 @@ app.post("/api/agents", async (req, res) => {
     res.status(500).send({ message: "Failed to submit application" });
   }
 });
+
+
+// GET all approved agents (for dropdown in ManageApplications)
+app.post("/api/agents", async (req, res) => {
+  try {
+    const agentData = {
+      ...req.body,
+      status: "pending", // Add default status
+      createdAt: new Date(),
+    };
+
+    const result = await agentCollection.insertOne(agentData);
+    res.send({ insertedId: result.insertedId });
+  } catch (error) {
+    console.error("Error saving agent:", error);
+    res.status(500).send({ message: "Failed to submit application" });
+  }
+});
+
+
+
+// Approve agent
+app.patch('/api/agents/:id/approve', async (req, res) => {
+  const id = req.params.id;
+  try {
+    const result = await agentCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { status: 'approved' } }
+    );
+    res.send(result);
+  } catch (error) {
+    res.status(500).send({ message: 'Failed to approve agent' });
+  }
+});
+
+
+
+// PATCH reject agent
+app.patch('/api/agents/:id/reject', async (req, res) => {
+  const id = req.params.id;
+  const { reason } = req.body;
+
+  try {
+    const result = await agentCollection.updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          status: 'rejected',
+          rejectionReason: reason,
+        },
+      }
+    );
+    res.send(result);
+  } catch (error) {
+    res.status(500).send({ message: 'Failed to reject agent' });
+  }
+});
+
+
+app.get('/api/agents', async (req, res) => {
+  const status = req.query.status;
+
+  const query = status ? { status } : {}; 
+  try {
+    const agents = await agentCollection.find(query).toArray();
+    res.send(agents);
+  } catch (error) {
+    console.error('Error fetching agents:', error);
+    res.status(500).send({ message: 'Failed to fetch agents' });
+  }
+});
+
+
+// / PATCH demote agent to customer
+app.patch('/api/agents/:id/demote', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const result = await agentCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { status: 'customer', demotedAt: new Date() } }
+    );
+    res.send(result);
+  } catch (error) {
+    console.error('Failed to demote agent:', error);
+    res.status(500).send({ message: 'Failed to demote agent' });
+  }
+});
+
+
 
 // Search agents by email
 app.get("/api/agents/search", async (req, res) => {
@@ -405,6 +538,8 @@ app.get("/api/agents/search", async (req, res) => {
     res.status(500).send({ message: "Failed to search agents" });
   }
 });
+
+
 
 
 
@@ -485,26 +620,25 @@ app.post('/api/users', async (req, res) => {
   }
 });
 
-
-// Update user role (e.g., to admin, agent, or customer)
-app.patch('/api/users/:id/role', async (req, res) => {
-  const { id } = req.params;
-  const { role } = req.body;
-
-  if (!['customer', 'agent', 'admin'].includes(role)) {
-    return res.status(400).send({ error: 'Invalid role' });
+app.get('/users/search', async (req, res) => {
+  const email = req.query.email;
+  if (!email) {
+    return res.status(400).send({ error: 'Email query is required' });
   }
 
   try {
-    const result = await usersCollection.updateOne(
-      { _id: new ObjectId(id) },
-      { $set: { role } }
-    );
-    res.send(result);
-  } catch (err) {
-    res.status(500).send({ error: 'Failed to update role' });
+    const users = await usersCollection
+      .find({ email: { $regex: email, $options: 'i' } })
+      .toArray();
+
+    res.send(users);
+  } catch (error) {
+    console.error('Error searching users:', error);
+    res.status(500).send({ error: 'Internal server error' });
   }
 });
+
+
 
 // Delete user (optional)
 app.delete('/api/users/:id', async (req, res) => {
@@ -615,6 +749,97 @@ app.post('/create-payment-intent', async (req, res) => {
   }
 });
 
+
+
+//claim
+
+
+app.post('/api/claims', async (req, res) => {
+  try {
+    const claim = req.body;
+
+    if (!claim.policyId || !claim.userEmail || !claim.reason) {
+      return res.status(400).send({ message: 'Missing required fields' });
+    }
+
+    claim.claimStatus = claim.claimStatus || 'Pending';
+    claim.submittedAt = new Date();
+
+    const result = await claimsCollection.insertOne(claim);
+    res.send({ insertedId: result.insertedId });
+  } catch (error) {
+    console.error('Error submitting claim:', error);
+    res.status(500).send({ message: 'Internal Server Error' });
+  }
+});
+
+
+
+app.get('/api/claims', async (req, res) => {
+  try {
+    const email = req.query.email;
+    let query = {};
+    if (email) {
+      query.userEmail = email;
+    }
+
+    const result = await claimsCollection.find(query).toArray();
+    res.send(result);
+  } catch (err) {
+    res.status(500).send({ message: 'Failed to fetch claims' });
+  }
+});
+app.get('/api/claims/:id', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const claim = await claimsCollection.findOne({ _id: new ObjectId(id) });
+    if (!claim) {
+      return res.status(404).send({ message: 'Claim not found' });
+    }
+    res.send(claim);
+  } catch (error) {
+    console.error('Error fetching claim:', error);
+    res.status(500).send({ message: 'Failed to fetch claim' });
+  }
+});
+
+app.patch('/api/claims/:id', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const updateData = req.body;
+
+    const result = await claimsCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: updateData }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ message: 'Claim not found' });
+    }
+
+    res.send({ message: 'Claim updated successfully' });
+  } catch (error) {
+    console.error('Error updating claim:', error);
+    res.status(500).send({ message: 'Failed to update claim' });
+  }
+});
+
+
+app.delete('/api/claims/:id', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const result = await claimsCollection.deleteOne({ _id: new ObjectId(id) });
+
+    if (result.deletedCount === 0) {
+      return res.status(404).send({ message: 'Claim not found' });
+    }
+
+    res.send({ message: 'Claim deleted successfully' });
+  } catch (error) {
+    console.error('Error deleting claim:', error);
+    res.status(500).send({ message: 'Failed to delete claim' });
+  }
+});
 
     // User Profile Update
     app.put('/api/users/:email', async (req, res) => {
