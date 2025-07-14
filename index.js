@@ -4,10 +4,13 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const jwt = require('jsonwebtoken');
+const Stripe = require('stripe');
 
 const port = process.env.PORT || 3000;
 const app = express();
 
+
+const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
 // Middleware
 const corsOptions = {
   origin: ['http://localhost:5173', 'http://localhost:5174', 'https://insuroo-client.web.app',         
@@ -226,7 +229,7 @@ app.get('/api/policyApplications', async (req, res) => {
       { $match: { userEmail: email } },
       {
         $addFields: {
-          policyIdObj: { $toObjectId: "$policyId" }  // Convert string policyId to ObjectId
+          policyIdObj: { $toObjectId: "$policyId" }
         }
       },
       {
@@ -245,7 +248,8 @@ app.get('/api/policyApplications', async (req, res) => {
       },
       {
         $addFields: {
-          policyTitle: '$policyDetails.title'
+          policyTitle: '$policyDetails.title',
+          basePremiumRate: '$policyDetails.basePremiumRate'
         }
       },
       {
@@ -262,6 +266,8 @@ app.get('/api/policyApplications', async (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 });
+
+
 
 
   
@@ -560,8 +566,38 @@ app.patch('/api/users/:id/role', async (req, res) => {
     res.status(500).send({ error: 'Failed to update user role' });
   }
 });
+app.post('/payments', async (req, res) => {
+  try {
+    const paymentData = req.body;
+    const result = await db.collection('payments').insertOne(paymentData); // or paymentsCollection.insertOne()
+    res.send({ insertedId: result.insertedId });
+  } catch (err) {
+    console.error('Payment saving error:', err);
+    res.status(500).send({ message: 'Failed to save payment', error: err.message });
+  }
+});
 
 
+app.post('/create-payment-intent', async (req, res) => {
+  const { amountInCents } = req.body;
+
+  if (!amountInCents || amountInCents <= 0) {
+    return res.status(400).send({ message: 'Invalid amount' });
+  }
+
+  try {
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: amountInCents,
+      currency: 'bdt',
+      payment_method_types: ['card'],
+    });
+
+    res.send({ clientSecret: paymentIntent.client_secret });
+  } catch (error) {
+    console.error('Stripe error:', error);
+    res.status(500).send({ message: 'Stripe payment intent failed' });
+  }
+});
 
 
     // User Profile Update
