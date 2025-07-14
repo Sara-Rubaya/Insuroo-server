@@ -701,18 +701,79 @@ app.patch('/api/users/:id/role', async (req, res) => {
     res.status(500).send({ error: 'Failed to update user role' });
   }
 });
-app.post('/payments', async (req, res) => {
-      try {
-        const paymentData = req.body;
-        const result = await paymentsCollection.insertOne(paymentData);
-        res.send({ insertedId: result.insertedId });
-      } catch (err) {
-        console.error('Payment saving error:', err);
-        res.status(500).send({ message: 'Failed to save payment', error: err.message });
-      }
-    });
+app.post('/api/payments', async (req, res) => {
+  try {
+    const paymentData = req.body;
 
-app.get('/payments/:transactionId', async (req, res) => {
+    const { transactionId, email, amount, policyId, paymentMethod } = paymentData;
+    if (!transactionId || !email || !amount || !policyId) {
+      return res.status(400).send({ message: 'Missing required payment fields' });
+    }
+
+    const finalPayment = {
+      ...paymentData,
+      status: 'Success', // ✅ status saved properly
+      createdAt: new Date(),
+    };
+
+    const result = await paymentsCollection.insertOne(finalPayment);
+    res.send({ insertedId: result.insertedId });
+  } catch (err) {
+    console.error('Payment saving error:', err);
+    res.status(500).send({ message: 'Failed to save payment', error: err.message });
+  }
+});
+
+
+
+
+app.get('/api/payments', async (req, res) => {
+  try {
+    const result = await paymentsCollection.aggregate([
+      {
+        $addFields: {
+          policyIdObj: { $toObjectId: "$policyId" }
+        }
+      },
+      {
+        $lookup: {
+          from: 'policies',
+          localField: 'policyIdObj',
+          foreignField: '_id',
+          as: 'policyDetails'
+        }
+      },
+      {
+        $unwind: {
+          path: '$policyDetails',
+          preserveNullAndEmptyArrays: true
+        }
+      },
+      {
+        $project: {
+          _id: 1,
+          email: 1,
+          amount: 1,
+          transactionId: 1,
+          paymentMethod: 1,
+          createdAt: 1,
+          status: 1, // ✅ use saved status from DB
+          policyTitle: '$policyDetails.title'
+        }
+      },
+      { $sort: { createdAt: -1 } }
+    ]).toArray();
+
+    res.send(result);
+  } catch (error) {
+    console.error('Error fetching payments:', error);
+    res.status(500).send({ message: 'Failed to fetch payments' });
+  }
+});
+
+
+
+app.get('/api/payments/:transactionId', async (req, res) => {
       const { transactionId } = req.params;
       try {
         const result = await paymentsCollection.findOne({ transactionId });
@@ -725,6 +786,7 @@ app.get('/payments/:transactionId', async (req, res) => {
         res.status(500).send({ error: 'Internal Server Error' });
       }
     });
+
 
 
 
