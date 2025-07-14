@@ -137,6 +137,50 @@ app.get('/users/role/:email', async (req, res) => {
       );
       res.send(blog.value);
     });
+// Create blog
+app.post('/blogs', verifyToken, async (req, res) => {
+  try {
+    const newBlog = req.body;
+    newBlog.publishedAt = new Date();
+    newBlog.totalVisit = 0;
+
+    const result = await blogsCollection.insertOne(newBlog);
+    res.status(201).send(result);
+  } catch (error) {
+    res.status(500).send({ message: 'Failed to create blog' });
+  }
+});
+
+// Update blog
+app.put('/blogs/:id', verifyToken, async (req, res) => {
+  try {
+    const id = req.params.id;
+    const updatedBlog = req.body;
+
+    const result = await blogsCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: updatedBlog }
+    );
+
+    res.send(result);
+  } catch (error) {
+    res.status(500).send({ message: 'Failed to update blog' });
+  }
+});
+
+// Delete blog
+app.delete('/blogs/:id', verifyToken, async (req, res) => {
+  try {
+    const id = req.params.id;
+    const result = await blogsCollection.deleteOne({ _id: new ObjectId(id) });
+
+    res.send(result);
+  } catch (error) {
+    res.status(500).send({ message: 'Failed to delete blog' });
+  }
+});
+
+
 
     // Policies
     app.post('/api/policies', async (req, res) => {
