@@ -51,7 +51,8 @@ async function run() {
     const usersCollection = db.collection('users');
     const applicationsCollection = db.collection('applications');
     const agentCollection = client.db("insurooDB").collection("agents");
-    const policyApplicationsCollection = db.collection('policyApplications'); // 
+    const policyApplicationsCollection = db.collection('policyApplications'); 
+    const paymentsCollection = db.collection('payments');
 
     // JWT routes
     app.post('/jwt', async (req, res) => {
@@ -567,15 +568,30 @@ app.patch('/api/users/:id/role', async (req, res) => {
   }
 });
 app.post('/payments', async (req, res) => {
-  try {
-    const paymentData = req.body;
-    const result = await db.collection('payments').insertOne(paymentData); // or paymentsCollection.insertOne()
-    res.send({ insertedId: result.insertedId });
-  } catch (err) {
-    console.error('Payment saving error:', err);
-    res.status(500).send({ message: 'Failed to save payment', error: err.message });
-  }
-});
+      try {
+        const paymentData = req.body;
+        const result = await paymentsCollection.insertOne(paymentData);
+        res.send({ insertedId: result.insertedId });
+      } catch (err) {
+        console.error('Payment saving error:', err);
+        res.status(500).send({ message: 'Failed to save payment', error: err.message });
+      }
+    });
+
+app.get('/payments/:transactionId', async (req, res) => {
+      const { transactionId } = req.params;
+      try {
+        const result = await paymentsCollection.findOne({ transactionId });
+        if (!result) {
+          return res.status(404).send({ message: 'Payment not found' });
+        }
+        res.send(result);
+      } catch (error) {
+        console.error('Error fetching payment status:', error);
+        res.status(500).send({ error: 'Internal Server Error' });
+      }
+    });
+
 
 
 app.post('/create-payment-intent', async (req, res) => {
