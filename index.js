@@ -54,6 +54,7 @@ async function run() {
     const policyApplicationsCollection = db.collection('policyApplications'); 
     const paymentsCollection = db.collection('payments');
     const claimsCollection = db.collection('claims');
+    const newsletterCollection = db.collection('newsletter');
 
     // JWT routes
     app.post('/jwt', async (req, res) => {
@@ -128,15 +129,15 @@ app.get('/users/role/:email', async (req, res) => {
       res.send(blogs);
     });
 
-    app.get('/blogs/:id', async (req, res) => {
-      const id = req.params.id;
-      const blog = await blogsCollection.findOneAndUpdate(
-        { _id: new ObjectId(id) },
-        { $inc: { totalVisit: 1 } },
-        { returnDocument: 'after' }
-      );
-      res.send(blog.value);
-    });
+   app.get('/blogs/:id', async (req, res) => {
+  const id = req.params.id;
+  const blog = await blogsCollection.findOne({ _id: new ObjectId(id) });
+  if (!blog) {
+    return res.status(404).send({ message: 'Blog not found' });
+  }
+  res.send(blog);
+});
+
 // Create blog
 app.post('/blogs', verifyToken, async (req, res) => {
   try {
@@ -178,6 +179,26 @@ app.delete('/blogs/:id', verifyToken, async (req, res) => {
   } catch (error) {
     res.status(500).send({ message: 'Failed to delete blog' });
   }
+});
+
+
+app.patch('/blogs/:id', async (req, res) => {
+  const id = req.params.id;
+  const filter = { _id: new ObjectId(id) };
+
+  const blog = await blogsCollection.findOne(filter);
+  if (!blog) {
+    return res.status(404).send({ message: 'Blog not found' });
+  }
+
+  const updateDoc = {
+    $set: {
+      totalVisit: (blog.totalVisit || 0) + 1
+    }
+  };
+
+  const result = await blogsCollection.updateOne(filter, updateDoc);
+  res.send(result);
 });
 
 
@@ -259,19 +280,20 @@ app.get('/api/policies/:id', async (req, res) => {
 });
 
 
-// GET top popular policies
-app.get('/api/policies/popular', async (req, res) => {
+// GET /policies/popular
+app.get('/policies/popular', async (req, res) => {
   try {
-    const result = await policiesCollection
+    const policies = await policiesCollection
       .find()
-      .sort({ popularity: -1 }) // Sort by most purchased
+      .sort({ visits: -1 })
       .limit(6)
       .toArray();
-    res.send(result);
-  } catch (err) {
+    res.send(policies);
+  } catch (error) {
     res.status(500).send({ error: 'Failed to fetch popular policies' });
   }
 });
+
 
 
 // Submit a policy application
@@ -946,6 +968,27 @@ app.delete('/api/claims/:id', async (req, res) => {
     res.status(500).send({ message: 'Failed to delete claim' });
   }
 });
+
+app.post('/newsletter', async (req, res) => {
+  const { name, email } = req.body;
+
+  if (!name || !email) {
+    return res.status(400).send({ message: 'Name and Email are required' });
+  }
+
+  try {
+    const result = await newsletterCollection.insertOne({
+      name,
+      email,
+      subscribedAt: new Date()
+    });
+    res.send({ insertedId: result.insertedId });
+  } catch (error) {
+    console.error('Error saving newsletter subscription:', error);
+    res.status(500).send({ message: 'Internal Server Error' });
+  }
+});
+
 
     // User Profile Update
     app.put('/api/users/:email', async (req, res) => {
