@@ -623,14 +623,21 @@ app.get('/api/agents/status/:email', async (req, res) => {
   res.send({ approved: !!agent });
 });
 
+
 app.get('/api/agents/featured', async (req, res) => {
   try {
-    const result = await agentsCollection.find({ role: 'agent', isFeatured: true }).limit(3).toArray();
+    const result = await agentCollection
+      .find({ status: 'approved' })
+      .limit(3)
+      .toArray();
+
     res.send(result);
   } catch (err) {
+    console.error('Error fetching agents:', err);
     res.status(500).send({ error: 'Failed to fetch agents' });
   }
 });
+
 
 
 app.post('/api/reviews', async (req, res) => {
@@ -861,6 +868,29 @@ app.get('/api/payments/:transactionId', async (req, res) => {
         res.status(500).send({ error: 'Internal Server Error' });
       }
     });
+
+
+app.get('/api/payments/earnings-over-time', async (req, res) => {
+  try {
+    const paymentsByDate = await paymentsCollection.aggregate([
+      {
+        // Group by date only (year-month-day)
+        $group: {
+          _id: {
+            $dateToString: { format: "%Y-%m-%d", date: "$createdAt" }
+          },
+          totalEarnings: { $sum: "$amount" }
+        }
+      },
+      { $sort: { _id: 1 } }, // sort ascending by date
+    ]).toArray();
+
+    res.send(paymentsByDate);
+  } catch (error) {
+    console.error('Error fetching earnings data:', error);
+    res.status(500).send({ message: 'Failed to fetch earnings data' });
+  }
+});
 
 
 
