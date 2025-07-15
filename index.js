@@ -224,6 +224,21 @@ app.patch('/blogs/:id', async (req, res) => {
       res.send(result);
     });
 
+    app.patch('/api/policies/:id/incrementPurchase', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const result = await policiesCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $inc: { purchaseCount: 1 } } // ensure you have this field in your policy documents
+    );
+    res.send(result);
+  } catch (error) {
+    console.error('Failed to increment purchase count:', error);
+    res.status(500).send({ message: 'Failed to update purchase count' });
+  }
+});
+
+
      // API route to get all applications
     app.get('/api/applications', async (req, res) => {
       try {
@@ -683,24 +698,27 @@ app.post('/api/users', async (req, res) => {
     return res.status(400).send({ error: 'Email is required' });
   }
 
-  const query = { email: user.email };
-  const update = {
-    $set: {
+  try {
+    const existingUser = await usersCollection.findOne({ email: user.email });
+
+    if (existingUser) {
+      return res.send({ message: "User already exists", inserted: false });
+    }
+
+    const result = await usersCollection.insertOne({
+      email: user.email,
       displayName: user.displayName || "Anonymous",
       photoURL: user.photoURL || "",
       role: user.role || "customer",
       createdAt: user.createdAt || new Date(),
-    },
-  };
-  const options = { upsert: true };
+    });
 
-  try {
-    const result = await usersCollection.updateOne(query, update, options);
-    res.send(result);
+    res.send({ inserted: true, result });
   } catch (err) {
     res.status(500).send({ error: 'Failed to save user' });
   }
 });
+
 
 app.get('/users/search', async (req, res) => {
   const email = req.query.email;
@@ -753,6 +771,19 @@ app.get('/api/users/search', async (req, res) => {
   }
 });
 
+app.get('/api/users/email/:email', async (req, res) => {
+  const email = req.params.email;
+  if (!email) {
+    return res.status(400).send({ message: "Email is required" });
+  }
+
+  const user = await usersCollection.findOne({ email });
+  if (!user) return res.status(404).send({ message: "User not found" });
+
+  res.send(user);
+});
+
+
 
 
 
@@ -768,21 +799,27 @@ app.get('/api/users/search', async (req, res) => {
 app.patch('/api/users/:id/role', async (req, res) => {
   const { id } = req.params;
   const { role } = req.body;
-
-  if (!['admin', 'user'].includes(role)) {
-    return res.status(400).send({ error: 'Invalid role' });
+  
+  if (!role || !["admin","agent","customer"].includes(role)) {
+    return res.status(400).json({ message: "Invalid role value" });
   }
-
-  try {
-    const result = await usersCollection.updateOne(
-      { _id: new ObjectId(id) },
-      { $set: { role } }
-    );
-    res.send(result);
-  } catch (err) {
-    res.status(500).send({ error: 'Failed to update user role' });
+  
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).json({ message: "Invalid user ID" });
   }
+  
+  const result = await usersCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { role } }
+  );
+  
+  if (result.modifiedCount === 0) {
+    return res.status(404).json({ message: "User not found or role unchanged" });
+  }
+  
+  res.json({ modifiedCount: result.modifiedCount });
 });
+
 app.post('/api/payments', async (req, res) => {
   try {
     const paymentData = req.body;
