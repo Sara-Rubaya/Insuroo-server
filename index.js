@@ -55,6 +55,8 @@ async function run() {
     const paymentsCollection = db.collection('payments');
     const claimsCollection = db.collection('claims');
     const newsletterCollection = db.collection('newsletter');
+    const   assignedCustomersCollection = db.collection('assignedCustomers');
+
 
     // JWT routes
     app.post('/jwt', async (req, res) => {
@@ -819,6 +821,97 @@ app.patch('/api/users/:id/role', async (req, res) => {
   
   res.json({ modifiedCount: result.modifiedCount });
 });
+
+
+
+// Assigned applications for agent
+app.get('/api/applications/assigned', async (req, res) => {
+  const email = req.query.email;
+  if (!email) {
+    return res.status(400).json({ message: 'Agent email is required' });
+  }
+
+  try {
+    const applications = await policyApplicationsCollection.aggregate([
+      { $match: { assignedAgent: { $regex: `^${email}$`, $options: 'i' } } },
+      {
+        $addFields: {
+          policyIdObj: { $toObjectId: "$policyId" }
+        }
+      },
+      {
+        $lookup: {
+          from: 'policies',
+          localField: 'policyIdObj',
+          foreignField: '_id',
+          as: 'policyDetails'
+        }
+      },
+      { $unwind: { path: '$policyDetails', preserveNullAndEmptyArrays: true } },
+      {
+        $project: {
+          _id: 1,
+          personalName: 1,
+          address: 1,
+          nid: 1,
+          nomineeName: 1,
+          nomineeRelationship: 1,
+          healthDisclosure: 1,
+          userEmail: 1,
+          status: 1,
+          submittedAt: 1,
+          assignedAgent: 1,
+          policyTitle: '$policyDetails.title',
+          basePremiumRate: '$policyDetails.basePremiumRate'
+        }
+      }
+    ]).toArray();
+
+    res.json(applications);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Internal Server Error' });
+  }
+});
+
+
+
+// Update application status + increase purchaseCount if approved
+app.patch('/status/:id', async (req, res) => {
+  const { id } = req.params;
+  const { status, policyId } = req.body;
+
+  if (!status || !policyId) {
+    return res.status(400).json({ message: 'Status and policyId are required' });
+  }
+
+  try {
+    // Update application status
+    await policyApplications.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { status } }
+    );
+
+    // If approved, increment policy purchase count
+    if (status === 'Approved') {
+      await policies.updateOne(
+        { _id: new ObjectId(policyId) },
+        { $inc: { purchaseCount: 1 } }
+      );
+    }
+
+    res.json({ message: 'Application status updated successfully' });
+  } catch (error) {
+    console.error('Error updating application status:', error);
+    res.status(500).json({ message: 'Internal server error' });
+  }
+});
+
+
+
+
+
+
 
 app.post('/api/payments', async (req, res) => {
   try {
