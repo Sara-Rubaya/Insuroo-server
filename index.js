@@ -623,6 +623,15 @@ app.get('/api/agents/status/:email', async (req, res) => {
   res.send({ approved: !!agent });
 });
 
+app.get('/api/agents/featured', async (req, res) => {
+  try {
+    const result = await agentsCollection.find({ role: 'agent', isFeatured: true }).limit(3).toArray();
+    res.send(result);
+  } catch (err) {
+    res.status(500).send({ error: 'Failed to fetch agents' });
+  }
+});
+
 
 app.post('/api/reviews', async (req, res) => {
   try {
